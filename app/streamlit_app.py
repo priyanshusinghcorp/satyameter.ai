@@ -1096,6 +1096,20 @@ with tab_history:
                         elapsed = row.get("total_elapsed_s")
                         elapsed_txt = f" · {elapsed:.1f}s" if elapsed is not None else ""
                         st.caption(f"{row['mode']} · {verifier}{elapsed_txt}")
+                        if (
+                            row.get("mode") == "Guarded RAG + CNN"
+                            and row.get("deberta_support_rate") is not None
+                            and row.get("textcnn_support_rate") is not None
+                        ):
+                            d_w = row.get("ensemble_deberta_weight")
+                            c_w = row.get("ensemble_textcnn_weight")
+                            w_d = f"{d_w:.0%}" if d_w is not None else "50%"
+                            w_c = f"{c_w:.0%}" if c_w is not None else "50%"
+                            st.caption(
+                                f"DeBERTa {percent(row['deberta_support_rate'])} × {w_d} + "
+                                f"TextCNN {percent(row['textcnn_support_rate'])} × {w_c} = "
+                                f"{percent(row.get('faithfulness'))}"
+                            )
                     with r_right:
                         score_title = (
                             "Weighted score"
@@ -1111,14 +1125,16 @@ with tab_history:
                     if row.get("claim_count", 0):
                         with st.expander(f"View {row['claim_count']} saved claim(s)"):
                             for c in store.claims_for_run(row["run_id"]):
-                                st.markdown(
-                                    f"- **{c['status']}** — {html.escape(c['claim'])}"
-                                    + (
-                                        f" _(E {c['entailment']:.2f} / C {c['contradiction']:.2f})_"
-                                        if c.get("entailment") is not None and c.get("contradiction") is not None
-                                        else ""
+                                score_parts = []
+                                if c.get("entailment") is not None and c.get("contradiction") is not None:
+                                    score_parts.append(f"E {c['entailment']:.2f} / C {c['contradiction']:.2f}")
+                                if c.get("deberta_entailment") is not None and c.get("textcnn_entailment") is not None:
+                                    score_parts.append(
+                                        f"DeBERTa E {c['deberta_entailment']:.2f} · "
+                                        f"TextCNN E {c['textcnn_entailment']:.2f}"
                                     )
-                                )
+                                suffix = f" _({' | '.join(score_parts)})_" if score_parts else ""
+                                st.markdown(f"- **{c['status']}** — {html.escape(c['claim'])}{suffix}")
     except Exception as exc:
         logger.exception("Could not read local run history.")
         callout("Recent run history could not be loaded. Saved SQLite data was not removed.", kind="warn")
