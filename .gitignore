@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and credentials
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local app data and generated reports
+data/*.sqlite
+data/*.sqlite3
+data/*.db
+data/eval/claims_to_label_four_modes.csv
+data/eval/results*.md
+data/eval/results*.svg
+
+# Editor / operating-system files
+.DS_Store
+Thumbs.db
+.vscode/

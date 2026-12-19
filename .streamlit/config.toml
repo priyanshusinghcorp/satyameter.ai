@@ -1,0 +1,28 @@
+# Theme menu keeps System, Light, and Dark choices available.
+[client]
+toolbarMode = "auto"
+
+[theme]
+base = "light"
+font = "sans serif"
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#3B52C4"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#F1F5F9"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
+
+[theme.dark]
+primaryColor = "#818CF8"
+backgroundColor = "#0F172A"
+secondaryBackgroundColor = "#1E293B"
+textColor = "#F1F5F9"
+borderColor = "#334155"
+
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false

@@ -1,0 +1,42 @@
+{
+  "dataset": "GLUE/MNLI validation_mismatched",
+  "seed": 42,
+  "source": "User-run evaluation on the project's current locally trained TextCNN checkpoint, reported 2026-11-16.",
+  "note": "These are general three-class NLI benchmark metrics on 3,000 validation_mismatched examples. They are not Satyameter-domain factual accuracy and are not an evaluation of the four end-to-end application modes. The models were evaluated independently; no ensemble or probability averaging was used.",
+  "metrics": {
+    "TextCNN (standalone)": {
+      "examples": 3000,
+      "accuracy": 0.4676666666666667,
+      "macro_precision": 0.4635816246800543,
+      "macro_recall": 0.4660585177529326,
+      "macro_f1": 0.46436608623037673,
+      "per_class": [
+        {"label": "entailment", "precision": 0.47309833024118736, "recall": 0.4653284671532847, "f1": 0.46918123275069},
+        {"label": "neutral", "precision": 0.4025522041763341, "recall": 0.37513513513513513, "f1": 0.3883603805260213},
+        {"label": "contradiction", "precision": 0.5150943396226415, "recall": 0.557711950970378, "f1": 0.5355566454144189}
+      ],
+      "confusion_matrix_rows_actual_columns_predicted": [
+        [510, 308, 278],
+        [342, 347, 236],
+        [226, 207, 546]
+      ]
+    },
+    "DeBERTa NLI (standalone)": {
+      "examples": 3000,
+      "accuracy": 0.906,
+      "macro_precision": 0.9057958219067369,
+      "macro_recall": 0.9060043846400773,
+      "macro_f1": 0.9053945856615303,
+      "per_class": [
+        {"label": "entailment", "precision": 0.9365530303030303, "recall": 0.9023722627737226, "f1": 0.9191449814126395},
+        {"label": "neutral", "precision": 0.8385469223007064, "recall": 0.8983783783783784, "f1": 0.8674321503131525},
+        {"label": "contradiction", "precision": 0.9422875131164743, "recall": 0.9172625127681308, "f1": 0.9296066252587992}
+      ],
+      "confusion_matrix_rows_actual_columns_predicted": [
+        [989, 94, 13],
+        [52, 831, 42],
+        [15, 66, 898]
+      ]
+    }
+  }
+}

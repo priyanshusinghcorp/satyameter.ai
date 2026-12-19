@@ -1,0 +1,16 @@
+# Python 3.12 is used on Streamlit Community Cloud.
+# Keep this stack on a known-compatible set instead of allowing the NLI
+# model's Transformers runtime to change on every fresh deployment.
+numpy==1.26.4
+# PyArrow 26 requires NumPy 2; this project intentionally stays on NumPy 1.26.
+pyarrow==25.0.1
+pandas==2.3.3
+faiss-cpu>=1.8,<2
+torch==2.5.1
+sentence-transformers==3.3.1
+transformers==4.45.2
+sentencepiece==0.2.0
+groq>=0.11,<2
+requests>=2.31,<3
+python-dotenv>=1,<2
+streamlit==1.68.0
