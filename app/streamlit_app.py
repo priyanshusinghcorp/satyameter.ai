@@ -39,6 +39,7 @@ _SECRET_KEYS = (
     "NLI_MAX_LENGTH",
     "CPU_THREADS",
     "MAX_QUESTION_CHARS",
+    "MAX_SESSION_RUNS_PER_HOUR",
     "OLLAMA_MODEL",
     "OLLAMA_BASE_URL",
 )
@@ -63,7 +64,10 @@ from satyameter.verification.verifier import (
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
-MAX_SESSION_RUNS_PER_HOUR = 10
+try:
+    MAX_SESSION_RUNS_PER_HOUR = max(0, int(os.getenv("MAX_SESSION_RUNS_PER_HOUR", "60")))
+except (TypeError, ValueError):
+    MAX_SESSION_RUNS_PER_HOUR = 60
 SESSION_WINDOW_SECONDS = 60 * 60
 
 # Cohesive Midnight Indigo & Cool Slate palette — zero green, minimal colors.
@@ -134,21 +138,21 @@ MODE_PIPELINES = {
     ],
 }
 
-EXAMPLES = [
-    "Who discovered penicillin and when?",
-    "Who created the Python programming language?",
-    "What did Marie Curie win Nobel Prizes for?",
-    "What is the highest mountain on Earth and how tall is it?",
-    "What was the Apollo 11 mission?",
-    "When did Albert Einstein win the Nobel Prize in Chemistry?",
-    "What is the capital of Atlantis?",
-]
+EXAMPLES = {
+    "Penicillin": "Who discovered penicillin and when?",
+    "Python creator": "Who created the Python programming language?",
+    "Marie Curie": "What did Marie Curie win Nobel Prizes for?",
+    "Highest mountain": "What is the highest mountain on Earth and how tall is it?",
+    "Apollo 11": "What was the Apollo 11 mission?",
+    "Einstein Nobel": "When did Albert Einstein win the Nobel Prize in Chemistry?",
+    "Atlantis": "What is the capital of Atlantis?",
+}
 
 st.markdown(
     f"""
     <style>
     .block-container {{
-        padding-top: 1.6rem;
+        padding-top: 4rem;
         padding-bottom: 3rem;
         max-width: 1320px;
     }}
@@ -198,7 +202,7 @@ st.markdown(
         margin-bottom: 1.25rem;
     }}
     .sm-eyebrow {{
-        color: {ACCENT};
+        color: var(--primary-color, {ACCENT});
         font-size: 0.72rem;
         font-weight: 750;
         letter-spacing: 0.16em;
@@ -238,9 +242,9 @@ st.markdown(
         opacity: 0.88;
     }}
     .sm-pill-accent {{
-        border-color: rgba(59, 82, 196, 0.38);
-        color: {ACCENT};
-        background: rgba(59, 82, 196, 0.08);
+        border-color: rgba(129, 140, 248, 0.45);
+        color: var(--primary-color, {ACCENT});
+        background: rgba(99, 102, 241, 0.14);
     }}
     .sm-card {{
         background: var(--secondary-background-color);
@@ -292,7 +296,7 @@ st.markdown(
     .sm-step-num {{
         font-size: 0.7rem;
         font-weight: 750;
-        color: {ACCENT};
+        color: var(--primary-color, {ACCENT});
         background: rgba(59, 82, 196, 0.12);
         border: 1px solid rgba(59, 82, 196, 0.25);
         border-radius: 6px;
@@ -657,8 +661,11 @@ with st.sidebar:
 
     st.divider()
     used_requests = len(recent_session_requests())
-    st.caption(f"Session quota: {used_requests} / {MAX_SESSION_RUNS_PER_HOUR} runs this hour")
-    st.progress(clamp_unit(used_requests / MAX_SESSION_RUNS_PER_HOUR))
+    if MAX_SESSION_RUNS_PER_HOUR > 0:
+        st.caption(f"Session quota: {used_requests} / {MAX_SESSION_RUNS_PER_HOUR} runs this hour")
+        st.progress(clamp_unit(used_requests / MAX_SESSION_RUNS_PER_HOUR))
+    else:
+        st.caption(f"Runs this session: {used_requests} (no hourly limit)")
 
     with st.expander("Runtime details"):
         st.caption(f"Status: {verifier_status_text}")
@@ -710,21 +717,21 @@ with left:
     if hasattr(st, "pills"):
         picked = st.pills(
             "Quick examples",
-            EXAMPLES,
+            list(EXAMPLES.keys()),
             selection_mode="single",
             label_visibility="collapsed",
             key="example_pills",
         )
         if picked and picked != st.session_state.get("_last_pill"):
             st.session_state["_last_pill"] = picked
-            apply_question(picked)
+            apply_question(EXAMPLES[picked])
             st.rerun()
         elif not picked:
             st.session_state.pop("_last_pill", None)
     else:
         chosen = st.selectbox(
             "Try an example",
-            ["Choose an example…"] + EXAMPLES,
+            ["Choose an example…"] + list(EXAMPLES.values()),
             label_visibility="collapsed",
         )
         if chosen != "Choose an example…" and chosen != st.session_state.get("_last_pill"):
@@ -744,12 +751,12 @@ with left:
 
     btn_col, clear_col, count_col = st.columns([2.4, 0.9, 1.2], vertical_alignment="center")
     session_requests = recent_session_requests()
-    requests_remaining = MAX_SESSION_RUNS_PER_HOUR - len(session_requests)
+    limit_reached = MAX_SESSION_RUNS_PER_HOUR > 0 and len(session_requests) >= MAX_SESSION_RUNS_PER_HOUR
     question_too_long = len(question.strip()) > settings.max_question_chars
     run_disabled = (
         not question.strip()
         or question_too_long
-        or requests_remaining <= 0
+        or limit_reached
         or (verifier_key in {"textcnn", "ensemble"} and not cnn_ready)
         or (verifier_key == "ensemble" and not ensemble_weights_valid)
     )
@@ -763,7 +770,7 @@ with left:
     with count_col:
         st.caption(f"{len(question)} / {settings.max_question_chars} chars")
 
-    if requests_remaining <= 0:
+    if limit_reached:
         callout("This session has reached its hourly limit. Please try again shortly.", kind="warn")
     if verifier_key in {"textcnn", "ensemble"} and not cnn_ready:
         callout("CNN modes require a compatible TextCNN checkpoint in models/.", kind="warn")
