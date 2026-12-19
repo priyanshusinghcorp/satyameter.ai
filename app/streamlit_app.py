@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import html
 import json
 import logging
@@ -106,7 +107,7 @@ MODE_SUMMARIES = {
     "Guarded RAG": "Wikipedia-grounded answer checked with DeBERTa NLI.",
     "CNN Verification": "Direct answer checked with lightweight TextCNN.",
     "Unguarded baseline": "Direct LLM answer with no retrieval or checks.",
-    "Guarded RAG + CNN": "Grounded answer checked by both DeBERTa and TextCNN (50/50 average on this answer).",
+    "Guarded RAG + CNN": "Runs solo Guarded RAG + solo CNN Verification and averages their scores 50/50.",
 }
 
 MODE_PIPELINES = {
@@ -120,13 +121,10 @@ MODE_PIPELINES = {
         ("04", "TextCNN check", "Standalone CNN NLI verification"),
     ],
     "Guarded RAG + CNN": [
-        ("01", "Query rewrite", "Sharpens retrieval query"),
-        ("02", "Evidence retrieval", "Top-k Wikipedia passages"),
-        ("03", "RAG generation", "Answer grounded in sources"),
-        ("04", "Claim extraction", "Splits reply into atomic facts"),
-        ("05", "Hybrid claim search", "Finds best passage per claim"),
-        ("06", "Ensemble NLI check", "Weighted DeBERTa + TextCNN"),
-        ("07", "Threshold verdict", "Live interactive scoring"),
+        ("01", "Solo Guarded RAG", "Wikipedia RAG + DeBERTa NLI score"),
+        ("02", "Solo CNN Verification", "Direct LLM + TextCNN NLI score"),
+        ("03", "50/50 weighted average", "Half of RAG score + half of CNN score"),
+        ("04", "Live threshold tuning", "Re-scores both pipelines instantly"),
     ],
     "Guarded RAG": [
         ("01", "Query rewrite", "Sharpens retrieval query"),
@@ -390,6 +388,9 @@ def clear_verification_state() -> None:
         "verifier_description",
         "verifier_key",
         "save_warning",
+        "solo_cnn_answer",
+        "solo_cnn_verification",
+        "ensemble_weights",
     ):
         st.session_state.pop(key, None)
 
@@ -784,15 +785,59 @@ if run_clicked:
         with st.spinner(f"Running {answer_mode}…"):
             started = time.perf_counter()
             pipe = load_pipeline()
-            answer, verification = pipe.ask(
-                question.strip(),
-                guarded=rag_generation_mode,
-                rewrite=rewrite_enabled,
-                verifier_model=verifier_key or "deberta",
-                run_verification=run_verification,
-                thresholds=thresholds,
-            )
-            verifier_label = pipe.get_verifier_description(verifier_key) if verifier_key is not None else None
+            solo_cnn_answer = None
+            solo_cnn_verification = None
+            ensemble_weights = None
+            if answer_mode == "Guarded RAG + CNN":
+                d_w, c_w = settings.normalized_ensemble_weights
+                ensemble_weights = (d_w, c_w)
+                answer, rag_verification = pipe.ask(
+                    question.strip(),
+                    guarded=True,
+                    rewrite=rewrite_enabled,
+                    verifier_model="deberta",
+                    run_verification=True,
+                    thresholds=thresholds,
+                )
+                solo_cnn_answer, solo_cnn_verification = pipe.ask(
+                    question.strip(),
+                    guarded=False,
+                    rewrite=False,
+                    verifier_model="textcnn",
+                    run_verification=True,
+                    thresholds=thresholds,
+                )
+                rag_rate = rag_verification.faithfulness
+                cnn_rate = solo_cnn_verification.faithfulness
+                if rag_rate is not None and cnn_rate is not None:
+                    combined_score = rag_rate * d_w + cnn_rate * c_w
+                elif rag_rate is not None:
+                    combined_score = rag_rate
+                else:
+                    combined_score = cnn_rate
+                verification = replace(
+                    rag_verification,
+                    faithfulness=combined_score,
+                    latency_s=rag_verification.latency_s + solo_cnn_verification.latency_s,
+                    is_ensemble=True,
+                    ensemble_deberta_weight=d_w,
+                    ensemble_textcnn_weight=c_w,
+                    deberta_support_rate=rag_rate,
+                    textcnn_support_rate=cnn_rate,
+                )
+                verifier_label = (
+                    f"Solo Guarded RAG ({d_w:.0%}) + Solo CNN Verification ({c_w:.0%})"
+                )
+            else:
+                answer, verification = pipe.ask(
+                    question.strip(),
+                    guarded=rag_generation_mode,
+                    rewrite=rewrite_enabled,
+                    verifier_model=verifier_key or "deberta",
+                    run_verification=run_verification,
+                    thresholds=thresholds,
+                )
+                verifier_label = pipe.get_verifier_description(verifier_key) if verifier_key is not None else None
             total_elapsed = time.perf_counter() - started
 
             run_id = None
@@ -818,6 +863,9 @@ if run_clicked:
         st.session_state["verifier_description"] = verifier_label
         st.session_state["verifier_key"] = verifier_key
         st.session_state["save_warning"] = save_warning
+        st.session_state["solo_cnn_answer"] = solo_cnn_answer
+        st.session_state["solo_cnn_verification"] = solo_cnn_verification
+        st.session_state["ensemble_weights"] = ensemble_weights
     except FileNotFoundError as exc:
         logger.exception("Required Satyameter file is missing.")
         callout("A required file is missing. Verify that data/index/ and models/ are included in the repository.", kind="warn")
@@ -850,7 +898,38 @@ if has_result:
     active_verifier_key = st.session_state.get("verifier_key", verifier_key)
     active_verifier_label = st.session_state.get("verifier_description") or "Not run"
     active_mode = st.session_state.get("mode", answer_mode)
-    result = rethreshold(original, thresholds) if original is not None else None
+    solo_cnn_original = st.session_state.get("solo_cnn_verification")
+    solo_cnn_answer = st.session_state.get("solo_cnn_answer")
+    if original is not None:
+        result = rethreshold(replace(original, is_ensemble=False), thresholds)
+        if active_verifier_key == "ensemble" and solo_cnn_original is not None:
+            solo_cnn_result = rethreshold(solo_cnn_original, thresholds)
+            d_w, c_w = st.session_state.get("ensemble_weights") or (
+                result.ensemble_deberta_weight,
+                result.ensemble_textcnn_weight,
+            )
+            rag_rate = result.faithfulness
+            cnn_rate = solo_cnn_result.faithfulness
+            if rag_rate is not None and cnn_rate is not None:
+                combined_score = rag_rate * d_w + cnn_rate * c_w
+            elif rag_rate is not None:
+                combined_score = rag_rate
+            else:
+                combined_score = cnn_rate
+            result = replace(
+                result,
+                faithfulness=combined_score,
+                is_ensemble=True,
+                ensemble_deberta_weight=d_w,
+                ensemble_textcnn_weight=c_w,
+                deberta_support_rate=rag_rate,
+                textcnn_support_rate=cnn_rate,
+            )
+        else:
+            solo_cnn_result = None
+    else:
+        result = None
+        solo_cnn_result = None
 else:
     answer = original = result = None
     active_verifier_key = verifier_key
@@ -909,13 +988,18 @@ with tab_assess:
                     and result.deberta_support_rate is not None
                     and result.textcnn_support_rate is not None
                 ):
+                    d_part = result.deberta_support_rate * result.ensemble_deberta_weight
+                    c_part = result.textcnn_support_rate * result.ensemble_textcnn_weight
                     st.caption(
-                        f"DeBERTa alone {result.deberta_support_rate:.1%} × "
-                        f"{result.ensemble_deberta_weight:.0%} + TextCNN alone "
-                        f"{result.textcnn_support_rate:.1%} × "
-                        f"{result.ensemble_textcnn_weight:.0%} = {result.faithfulness:.1%} "
-                        "(claim labels use blended NLI probabilities)."
+                        f"Solo Guarded RAG ({result.deberta_support_rate:.1%} × {result.ensemble_deberta_weight:.0%} = {d_part:.1%}) "
+                        f"+ Solo CNN ({result.textcnn_support_rate:.1%} × {result.ensemble_textcnn_weight:.0%} = {c_part:.1%}) "
+                        f"= {result.faithfulness:.1%}"
                     )
+                    if solo_cnn_answer is not None and solo_cnn_result is not None:
+                        with st.expander(f"Inspect Solo CNN Verification ({len(solo_cnn_result.verdicts)} claim(s))"):
+                            st.markdown(solo_cnn_answer.answer or "(Empty answer)")
+                            for cv in solo_cnn_result.verdicts:
+                                render_verdict(cv, "TextCNN NLI (standalone)")
 
             st.markdown("#### Claim-level verdicts")
             if not result.verdicts:
