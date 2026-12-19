@@ -106,7 +106,7 @@ MODE_SUMMARIES = {
     "Guarded RAG": "Wikipedia-grounded answer checked with DeBERTa NLI.",
     "CNN Verification": "Direct answer checked with lightweight TextCNN.",
     "Unguarded baseline": "Direct LLM answer with no retrieval or checks.",
-    "Guarded RAG + CNN": "Grounded answer checked by DeBERTa + TextCNN.",
+    "Guarded RAG + CNN": "Grounded answer checked by both DeBERTa and TextCNN (50/50 average on this answer).",
 }
 
 MODE_PIPELINES = {
@@ -138,15 +138,15 @@ MODE_PIPELINES = {
     ],
 }
 
-EXAMPLES = {
-    "Penicillin": "Who discovered penicillin and when?",
-    "Python creator": "Who created the Python programming language?",
-    "Marie Curie": "What did Marie Curie win Nobel Prizes for?",
-    "Highest mountain": "What is the highest mountain on Earth and how tall is it?",
-    "Apollo 11": "What was the Apollo 11 mission?",
-    "Einstein Nobel": "When did Albert Einstein win the Nobel Prize in Chemistry?",
-    "Atlantis": "What is the capital of Atlantis?",
-}
+EXAMPLES = [
+    "Who discovered penicillin and when?",
+    "Who created the Python programming language?",
+    "What did Marie Curie win Nobel Prizes for?",
+    "What is the highest mountain on Earth and how tall is it?",
+    "What was the Apollo 11 mission?",
+    "When did Albert Einstein win the Nobel Prize in Chemistry?",
+    "What is the capital of Atlantis?",
+]
 
 st.markdown(
     f"""
@@ -713,31 +713,18 @@ left, right = st.columns([2.25, 1], gap="large")
 
 with left:
     st.markdown("#### Ask a factual question")
-    # Quick-try chips
-    if hasattr(st, "pills"):
-        picked = st.pills(
-            "Quick examples",
-            list(EXAMPLES.keys()),
-            selection_mode="single",
-            label_visibility="collapsed",
-            key="example_pills",
-        )
-        if picked and picked != st.session_state.get("_last_pill"):
-            st.session_state["_last_pill"] = picked
-            apply_question(EXAMPLES[picked])
-            st.rerun()
-        elif not picked:
-            st.session_state.pop("_last_pill", None)
-    else:
-        chosen = st.selectbox(
-            "Try an example",
-            ["Choose an example…"] + list(EXAMPLES.values()),
-            label_visibility="collapsed",
-        )
-        if chosen != "Choose an example…" and chosen != st.session_state.get("_last_pill"):
-            st.session_state["_last_pill"] = chosen
-            apply_question(chosen)
-            st.rerun()
+    chosen = st.selectbox(
+        "Try a sample question",
+        ["Choose an example…"] + EXAMPLES,
+        label_visibility="collapsed",
+        key="example_choice",
+    )
+    if chosen != "Choose an example…" and chosen != st.session_state.get("_last_pill"):
+        st.session_state["_last_pill"] = chosen
+        apply_question(chosen)
+        st.rerun()
+    elif chosen == "Choose an example…":
+        st.session_state.pop("_last_pill", None)
 
     question = st.text_area(
         "Your question",
